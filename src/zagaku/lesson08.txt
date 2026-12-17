@@ -1,0 +1,53 @@
+オブジェクトストレージサービス
+例AmazonS3
+
+データベースの種類
+RDB(リレーショナル・データベース)
+NoSQL
+例 ドキュメント指向DB
+  →固定的なスキーマを必要としない,型が自由
+  →よく使われるデータ形式JSON,BSON
+  →MongoDB,Cloud Firestore
+    →Cloud FirestoreはBaaS(Backend as a Service)でもある
+  →キューバリュー型,グラフ型とかもある
+
+RDBの説明
+データをシンプルな「2次元の表形式」で管理するDB
+→表で表されたデータをリレーショナルデータという.
+
+例:
+posts テーブル
+id title content created_date
+a1 ..    ..      ..
+a2 ..    ..      ..
+
+categoriesテーブル
+id name
+b1 ..
+b2 ..
+b3 ..
+b4 ..
+
+post_categoriesテーブル
+post_id category_id
+a1      b1
+a1      b3
+a1      b4
+a2      b1
+a2      b2
+
+↑カテゴリの要素数が変わっても対応できる
+posts_categoriesテーブルは中間テーブルという.
+  →これにより多対多の関係を表せる
+
+↑このようなデータの整理をデータの正規化という
+データの重複を防ぎ,一貫性を保つ
+
+オブジェクト形式とリレーショナル形式の表現方法の違いから起こる問題を,
+リレーショナルミスマッチという.
+
+↑リレーショナルミスマッチを解決する技術
+  →ORMがある
+
+ORMを実現するツールやライブラリを「 Object-Relational Mapper 」という
+
