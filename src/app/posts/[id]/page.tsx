@@ -1,6 +1,6 @@
 "use client";
 
-import DOMPurify from "isomorphic-dompurify";
+import { sanitizePostHtml } from "@/app/_lib/sanitize";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -42,10 +42,7 @@ export default function PostPage() {
   if (loading) return <main><p>読み込み中...</p></main>;
   if (!post) return <main className="space-y-4"><h1>記事を表示できません</h1><p role="alert" className="text-red-700">{error ?? "投稿記事が見つかりません。"}</p><Link href="/">← 記事一覧へ</Link></main>;
 
-  const html = DOMPurify.sanitize(post.content, {
-    ALLOWED_TAGS: ["p", "b", "strong", "i", "em", "u", "br", "ul", "ol", "li", "h2", "h3", "a"],
-    ALLOWED_ATTR: ["href"],
-  });
+  const html = sanitizePostHtml(post.content);
 
   return (
     <main>

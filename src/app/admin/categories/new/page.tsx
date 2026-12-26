@@ -1,56 +1,67 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import Toast, { type ToastMessage } from "@/app/_components/Toast";
+import {
+  CATEGORY_NAME_MAX_LENGTH,
+  categorySchema,
+  type CategoryFormValues,
+} from "@/app/_lib/schemas";
+import type { CategoryItem } from "@/app/_types/blog";
+import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 
-type CategoryApiResponse = {
-  id: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
-};
-
-const Page: React.FC = () => {
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [fetchErrorMsg, setFetchErrorMsg] = useState<string | null>(null);
-
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [newCategoryNameError, setNewCategoryNameError] = useState("");
-
-  const [categories, setCategories] = useState<CategoryApiResponse[] | null>(
-    null,
-  );
-
+export default function NewCategoryPage() {
+  const [categories, setCategories] = useState<CategoryItem[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    control,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<CategoryFormValues>({
+    resolver: zodResolver(categorySchema),
+    mode: "onChange",
+    defaultValues: { name: "" },
+  });
+
+  const watchedName = useWatch({ control, name: "name" }) ?? "";
 
   useEffect(() => {
     let cancelled = false;
 
     const loadCategories = async () => {
       try {
-        const res = await fetch("/api/categories", {
-          method: "GET",
-          cache: "no-store",
-        });
+        const res = await fetch("/api/categories", { cache: "no-store" });
         if (!res.ok) {
-          if (!cancelled) setCategories(null);
           throw new Error(`${res.status}: ${res.statusText}`);
         }
-        const data = (await res.json()) as CategoryApiResponse[];
+        const data = (await res.json()) as CategoryItem[];
         if (!cancelled) {
           setCategories(data);
-          setFetchErrorMsg(null);
+          setFetchError(null);
         }
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error
-            ? `カテゴリの一覧のフェッチ処理でエラーが発生しました: ${error.message}`
-            : `予期せぬエラーが発生しました: ${error}`;
-        console.error(errorMsg);
-        if (!cancelled) setFetchErrorMsg(errorMsg);
+      } catch (cause) {
+        if (!cancelled) {
+          setCategories(null);
+          setFetchError(
+            cause instanceof Error
+              ? `カテゴリの取得に失敗しました: ${cause.message}`
+              : "カテゴリの取得に失敗しました。",
+          );
+        }
       } finally {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
@@ -60,132 +71,157 @@ const Page: React.FC = () => {
     };
   }, [reloadKey]);
 
-  const isValidCategoryName = (name: string): string => {
-    if (name.length < 2 || name.length > 16) {
-      return "2文字以上16文字以内で入力してください。";
+  const onSubmit = async (values: CategoryFormValues) => {
+    if (categories?.some((c) => c.name === values.name)) {
+      setError("name", { message: "同じ名前のカテゴリが既に存在します。" });
+      return;
     }
-    if (categories && categories.some((c) => c.name === name)) {
-      return "同じ名前のカテゴリが既に存在します。";
-    }
-    return "";
-  };
 
-  const updateNewCategoryName = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    setNewCategoryNameError(isValidCategoryName(value));
-    setNewCategoryName(value);
-  };
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-
+    setSubmitError(null);
     try {
       const res = await fetch("/api/admin/categories", {
         method: "POST",
         cache: "no-store",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ name: newCategoryName }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
       });
 
       if (!res.ok) {
-        throw new Error(`${res.status}: ${res.statusText}`);
+        const body = (await res.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        throw new Error(body?.error ?? `${res.status}: ${res.statusText}`);
       }
 
-      setNewCategoryName("");
-      setNewCategoryNameError("");
+      reset({ name: "" });
       setReloadKey((k) => k + 1);
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error
-          ? `カテゴリのPOSTリクエストに失敗しました\n${error.message}`
-          : `予期せぬエラーが発生しました\n${error}`;
-      console.error(errorMsg);
-      window.alert(errorMsg);
-    } finally {
-      setIsSubmitting(false);
+      setToast({
+        type: "success",
+        text: `カテゴリ「${values.name}」を作成しました。`,
+      });
+    } catch (cause) {
+      setSubmitError(
+        cause instanceof Error
+          ? cause.message
+          : "カテゴリの作成に失敗しました。",
+      );
     }
   };
 
-  if (isLoading) {
+  if (loading) {
     return (
       <main>
-        <p className="text-slate-500">Loading...</p>
+        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+          読み込み中...
+        </div>
       </main>
     );
   }
 
   if (!categories) {
     return (
-      <main>
-        <p className="text-red-500">{fetchErrorMsg}</p>
+      <main className="space-y-4">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {fetchError}
+        </div>
+        <Link
+          href="/admin/categories"
+          className="inline-block text-sm font-semibold text-indigo-600 hover:underline"
+        >
+          ← カテゴリ管理へ戻る
+        </Link>
       </main>
     );
   }
 
-  const isSubmitDisabled =
-    isSubmitting || newCategoryNameError !== "" || newCategoryName === "";
-
   return (
-    <main>
-      <h1 className="mb-4 text-2xl font-bold">カテゴリの新規作成</h1>
+    <main className="space-y-5">
+      <div className="space-y-1">
+        <Link
+          href="/admin/categories"
+          className="text-sm font-medium text-slate-500 hover:text-indigo-600 hover:underline"
+        >
+          ← カテゴリ管理へ戻る
+        </Link>
+        <h1 className="text-slate-900">カテゴリの新規作成</h1>
+      </div>
 
-      {isSubmitting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="rounded-lg bg-white px-8 py-4 shadow-lg">
-            <p className="text-slate-600">処理中...</p>
-          </div>
+      {submitError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {submitError}
         </div>
       )}
 
       <form
-        onSubmit={handleSubmit}
-        className={`mb-8 space-y-4 ${isSubmitting ? "opacity-50" : ""}`}
+        noValidate
+        onSubmit={handleSubmit(onSubmit)}
+        className={`space-y-5 rounded-lg border border-slate-200 bg-white p-5 shadow-xs ${
+          isSubmitting ? "opacity-60" : ""
+        }`}
       >
-        <div className="space-y-1">
-          <label htmlFor="name" className="block font-bold">
-            名前
-          </label>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="name" className="text-sm font-bold text-slate-800">
+              カテゴリ名
+            </label>
+            <span
+              className={`text-xs ${
+                watchedName.trim().length > CATEGORY_NAME_MAX_LENGTH
+                  ? "font-semibold text-red-600"
+                  : "text-slate-400"
+              }`}
+            >
+              {watchedName.trim().length} / {CATEGORY_NAME_MAX_LENGTH}文字
+            </span>
+          </div>
           <input
-            type="text"
             id="name"
-            name="name"
-            className="w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2"
-            placeholder="新しいカテゴリの名前を記入してください"
-            value={newCategoryName}
-            onChange={updateNewCategoryName}
+            type="text"
             autoComplete="off"
-            required
+            aria-invalid={Boolean(errors.name)}
+            placeholder="新しいカテゴリ名を入力してください"
+            {...register("name")}
+            className={`w-full rounded-md border bg-white px-3 py-2 text-sm text-slate-900 focus:ring-2 focus:outline-none ${
+              errors.name
+                ? "border-red-400 focus:border-red-500 focus:ring-red-200"
+                : "border-slate-300 focus:border-indigo-500 focus:ring-indigo-200"
+            }`}
           />
-          {newCategoryNameError && (
-            <p className="text-sm font-bold text-red-500">
-              {newCategoryNameError}
+          {errors.name && (
+            <p role="alert" className="text-xs font-semibold text-red-600">
+              {errors.name.message}
             </p>
           )}
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex flex-col-reverse gap-2 border-t border-slate-200 pt-4 sm:flex-row sm:justify-end">
+          <Link
+            href="/admin/categories"
+            className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            キャンセル
+          </Link>
           <button
             type="submit"
-            disabled={isSubmitDisabled}
-            className={`rounded-md px-5 py-2 font-bold text-white ${
-              isSubmitDisabled
-                ? "cursor-not-allowed bg-indigo-300"
-                : "cursor-pointer bg-indigo-500 hover:bg-indigo-600"
-            }`}
+            disabled={isSubmitting || watchedName.trim() === ""}
+            className="cursor-pointer rounded-md bg-indigo-600 px-5 py-2 text-sm font-bold text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-indigo-300"
           >
             カテゴリを作成
           </button>
         </div>
       </form>
 
-      <section>
-        <h2 className="mb-2 text-xl font-bold">作成されたカテゴリの一覧</h2>
+      <section className="space-y-2.5">
+        <h2 className="text-slate-800">作成済みのカテゴリ一覧</h2>
         {categories.length === 0 ? (
-          <p className="text-slate-500">
-            （カテゴリは1個も作成されていません）
+          <p className="text-sm text-slate-500">
+            カテゴリはまだ作成されていません。
           </p>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -193,7 +229,7 @@ const Page: React.FC = () => {
               <Link
                 key={category.id}
                 href={`/admin/categories/${category.id}`}
-                className="rounded-md border border-slate-400 bg-white px-3 py-1 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
               >
                 {category.name}
               </Link>
@@ -201,8 +237,8 @@ const Page: React.FC = () => {
           </div>
         )}
       </section>
+
+      <Toast toast={toast} onClose={() => setToast(null)} />
     </main>
   );
-};
-
-export default Page;
+}

@@ -1,238 +1,223 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { setFlashToast } from "@/app/_components/Toast";
+import { TITLE_MAX_LENGTH, type PostFormValues } from "@/app/_lib/schemas";
+import type { CategoryItem, PostDetail } from "@/app/_types/blog";
+import PostEditor from "@/app/admin/posts/_components/PostEditor";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 
-type CategoryApiResponse = {
-  id: string;
-  name: string;
-  createdAt: string;
-  updatedAt: string;
+const COPY_SUFFIX = "（コピー）";
+
+const EMPTY_VALUES: PostFormValues = {
+  title: "",
+  content: "",
+  coverImageURL: "",
+  categoryIds: [],
 };
 
-type SelectableCategory = {
-  id: string;
-  name: string;
-  isSelect: boolean;
+const buildDuplicatedTitle = (originalTitle: string): string => {
+  const maxBaseLength = TITLE_MAX_LENGTH - COPY_SUFFIX.length;
+  const base =
+    originalTitle.length > maxBaseLength
+      ? originalTitle.slice(0, maxBaseLength)
+      : originalTitle;
+  return `${base}${COPY_SUFFIX}`;
 };
 
-const Page: React.FC = () => {
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [fetchErrorMsg, setFetchErrorMsg] = useState<string | null>(null);
-
-  const [newTitle, setNewTitle] = useState("");
-  const [newContent, setNewContent] = useState("");
-  const [newCoverImageURL, setNewCoverImageURL] = useState("");
-
-  const [checkableCategories, setCheckableCategories] = useState<
-    SelectableCategory[] | null
-  >(null);
-
+function NewPostContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const sourcePostId = searchParams.get("from");
+
+  const [initialValues, setInitialValues] =
+    useState<PostFormValues>(EMPTY_VALUES);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [sourceTitle, setSourceTitle] = useState<string | null>(null);
+  const [sourceWarning, setSourceWarning] = useState<string | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchCategories = async () => {
+    let cancelled = false;
+
+    const load = async () => {
       try {
-        setIsLoading(true);
-        const res = await fetch("/api/categories", {
-          method: "GET",
+        const categoriesPromise = fetch("/api/categories", {
           cache: "no-store",
         });
-        if (!res.ok) {
-          setCheckableCategories(null);
-          throw new Error(`${res.status}: ${res.statusText}`);
+        const sourcePromise = sourcePostId
+          ? fetch(`/api/posts/${encodeURIComponent(sourcePostId)}`, {
+              cache: "no-store",
+            })
+          : null;
+
+        const [catRes, postRes] = await Promise.all([
+          categoriesPromise,
+          sourcePromise,
+        ]);
+
+        if (!catRes.ok) {
+          throw new Error(
+            `カテゴリの取得に失敗しました (${catRes.status}: ${catRes.statusText})`,
+          );
         }
-        const data = (await res.json()) as CategoryApiResponse[];
-        setCheckableCategories(
-          data.map((category) => ({
-            id: category.id,
-            name: category.name,
-            isSelect: false,
-          })),
-        );
-      } catch (error) {
-        const errorMsg =
-          error instanceof Error
-            ? `カテゴリの一覧のフェッチ処理でエラーが発生しました: ${error.message}`
-            : `予期せぬエラーが発生しました: ${error}`;
-        console.error(errorMsg);
-        setFetchErrorMsg(errorMsg);
+
+        const categoryList = (await catRes.json()) as CategoryItem[];
+        if (cancelled) return;
+
+        setCategories(categoryList);
+
+        if (postRes) {
+          if (postRes.ok) {
+            const sourcePost = (await postRes.json()) as PostDetail;
+            if (cancelled) return;
+
+            const orderedCategoryIds = categoryList
+              .filter((cat) =>
+                sourcePost.categories.some(
+                  ({ category }) => category.id === cat.id,
+                ),
+              )
+              .map((cat) => cat.id);
+
+            setInitialValues({
+              title: buildDuplicatedTitle(sourcePost.title),
+              content: sourcePost.content,
+              coverImageURL: sourcePost.coverImageURL,
+              categoryIds: orderedCategoryIds,
+            });
+            setSourceTitle(sourcePost.title);
+            setSourceWarning(null);
+          } else {
+            setInitialValues(EMPTY_VALUES);
+            setSourceTitle(null);
+            setSourceWarning(
+              "複製元の記事が見つからなかったため、空のフォームを開きました。",
+            );
+          }
+        } else {
+          setInitialValues(EMPTY_VALUES);
+          setSourceTitle(null);
+          setSourceWarning(null);
+        }
+
+        setLoadError(null);
+      } catch (cause) {
+        if (!cancelled) {
+          setLoadError(
+            cause instanceof Error
+              ? cause.message
+              : "データの読み込みに失敗しました。",
+          );
+        }
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchCategories();
-  }, []);
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [sourcePostId]);
 
-  const switchCategoryState = (categoryId: string) => {
-    if (!checkableCategories) return;
-
-    setCheckableCategories(
-      checkableCategories.map((category) =>
-        category.id === categoryId
-          ? { ...category, isSelect: !category.isSelect }
-          : category,
-      ),
-    );
-  };
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setIsSubmitting(true);
+  const handleSubmit = async (values: PostFormValues) => {
+    setSubmitError(null);
 
     try {
-      const requestBody = {
-        title: newTitle,
-        content: newContent,
-        coverImageURL: newCoverImageURL,
-        categoryIds: checkableCategories
-          ? checkableCategories.filter((c) => c.isSelect).map((c) => c.id)
-          : [],
-      };
-
       const res = await fetch("/api/admin/posts", {
         method: "POST",
         cache: "no-store",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(requestBody),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
       });
 
       if (!res.ok) {
-        throw new Error(`${res.status}: ${res.statusText}`);
+        const body = (await res.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        throw new Error(body?.error ?? `${res.status}: ${res.statusText}`);
       }
 
-      const postResponse = (await res.json()) as { id: string };
-      router.push(`/posts/${postResponse.id}`);
-    } catch (error) {
-      const errorMsg =
-        error instanceof Error
-          ? `投稿記事のPOSTリクエストに失敗しました\n${error.message}`
-          : `予期せぬエラーが発生しました\n${error}`;
-      console.error(errorMsg);
-      window.alert(errorMsg);
-      setIsSubmitting(false);
+      setFlashToast({
+        type: "success",
+        text: `記事「${values.title}」を作成しました。`,
+      });
+      router.push("/admin/posts");
+      router.refresh();
+    } catch (cause) {
+      setSubmitError(
+        cause instanceof Error
+          ? cause.message
+          : "投稿記事の作成に失敗しました。",
+      );
     }
   };
 
-  if (isLoading) {
+  if (loading) {
     return (
-      <main>
-        <p className="text-slate-500">Loading...</p>
+      <main className="mx-auto w-full max-w-4xl p-6">
+        <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+          読み込み中...
+        </div>
       </main>
     );
   }
 
-  if (!checkableCategories) {
+  if (loadError) {
     return (
-      <main>
-        <p className="text-red-500">{fetchErrorMsg}</p>
+      <main className="mx-auto w-full max-w-4xl space-y-4 p-6">
+        <div
+          role="alert"
+          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+        >
+          {loadError}
+        </div>
+        <Link
+          href="/admin/posts"
+          className="inline-block text-sm font-semibold text-indigo-600 hover:underline"
+        >
+          ← 投稿記事管理へ戻る
+        </Link>
       </main>
     );
   }
 
   return (
-    <main>
-      <h1 className="mb-4 text-2xl font-bold">投稿記事の新規作成</h1>
-
-      {isSubmitting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="rounded-lg bg-white px-8 py-4 shadow-lg">
-            <p className="text-slate-600">処理中...</p>
-          </div>
-        </div>
-      )}
-
-      <form
-        onSubmit={handleSubmit}
-        className={`space-y-4 ${isSubmitting ? "opacity-50" : ""}`}
-      >
-        <div className="space-y-1">
-          <label htmlFor="title" className="block font-bold">
-            タイトル
-          </label>
-          <input
-            type="text"
-            id="title"
-            name="title"
-            className="w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2"
-            value={newTitle}
-            onChange={(e) => setNewTitle(e.target.value)}
-            placeholder="タイトルを記入してください"
-            required
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="content" className="block font-bold">
-            本文
-          </label>
-          <textarea
-            id="content"
-            name="content"
-            className="h-48 w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2"
-            value={newContent}
-            onChange={(e) => setNewContent(e.target.value)}
-            placeholder="本文を記入してください"
-            required
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label htmlFor="coverImageURL" className="block font-bold">
-            カバーイメージ (URL)
-          </label>
-          <input
-            type="url"
-            id="coverImageURL"
-            name="coverImageURL"
-            className="w-full rounded-md border-2 border-slate-300 bg-white px-3 py-2"
-            value={newCoverImageURL}
-            onChange={(e) => setNewCoverImageURL(e.target.value)}
-            placeholder="カバーイメージのURLを記入してください"
-            required
-          />
-        </div>
-
-        <div className="space-y-1">
-          <div className="font-bold">タグ</div>
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {checkableCategories.length > 0 ? (
-              checkableCategories.map((c) => (
-                <label
-                  key={c.id}
-                  className="flex cursor-pointer items-center space-x-1"
-                >
-                  <input
-                    id={c.id}
-                    type="checkbox"
-                    checked={c.isSelect}
-                    onChange={() => switchCategoryState(c.id)}
-                  />
-                  <span>{c.name}</span>
-                </label>
-              ))
-            ) : (
-              <p className="text-slate-500">選択可能なカテゴリが存在しません。</p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="cursor-pointer rounded-md bg-indigo-500 px-5 py-2 font-bold text-white hover:bg-indigo-600 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            記事を投稿
-          </button>
-        </div>
-      </form>
-    </main>
+    <PostEditor
+      mode="create"
+      initialValues={initialValues}
+      categories={categories}
+      submitLabel="記事を投稿"
+      submitError={submitError}
+      bannerMessage={sourceWarning}
+      sourceNote={
+        sourceTitle ? `「${sourceTitle}」の内容をもとに作成しています` : null
+      }
+      onSubmit={handleSubmit}
+      onClearError={() => setSubmitError(null)}
+    />
   );
-};
+}
 
-export default Page;
+export default function NewPostPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto w-full max-w-4xl p-6">
+          <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+            読み込み中...
+          </div>
+        </main>
+      }
+    >
+      <NewPostContent />
+    </Suspense>
+  );
+}

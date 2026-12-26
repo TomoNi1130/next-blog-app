@@ -1,5 +1,5 @@
+import LayoutShell from "@/app/_components/LayoutShell";
 import type { Metadata } from "next";
-import Header from "@/app/_components/Header";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,8 +13,7 @@ export default function RootLayout({
   return (
     <html lang="ja">
       <body>
-        <Header />
-        <div className="container">{children}</div>
+        <LayoutShell>{children}</LayoutShell>
       </body>
     </html>
   );

@@ -15,6 +15,7 @@ export const GET = async (_req: NextRequest, routeParams: RouteParams) => {
         content: true,
         coverImageURL: true,
         createdAt: true,
+        updatedAt: true,
         categories: {
           select: {
             category: { select: { id: true, name: true } },

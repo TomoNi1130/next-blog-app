@@ -19,6 +19,7 @@ export type PostSummary = {
   content: string;
   coverImageURL: string;
   createdAt: string;
+  updatedAt?: string;
   categories: {
     category: CategorySummary;
   }[];

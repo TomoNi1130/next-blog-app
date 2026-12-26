@@ -11,6 +11,7 @@ export const GET = async () => {
         content: true,
         coverImageURL: true,
         createdAt: true,
+        updatedAt: true,
         categories: {
           select: {
             category: {
