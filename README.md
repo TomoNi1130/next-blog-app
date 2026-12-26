@@ -1,6 +1,6 @@
 # Next Blog
 
-プログラミング3 第6〜7回の学習用 Next.js ブログ。記事一覧・詳細・About と microCMS 連携を実装しています。microCMS 未設定時はサンプル記事を表示します。
+プログラミング3の学習用 Next.js ブログです。SQLite と Prisma を使い、記事・カテゴリの一覧表示、作成、編集、削除を実装しています。管理画面は `/admin/posts` と `/admin/categories` から開けます。
 
 ## 起動
 
@@ -11,8 +11,8 @@ npm run dev
 
 http://localhost:3000 を開きます。`npm run lint` と `npm run build` で検証できます。
 
-## microCMS の設定
+## データベース
 
-microCMS に `posts` API を作成し、`title`（テキスト）、`content`（リッチエディタ）、`categories`（カテゴリの複数参照）、`coverImage`（画像）を用意して記事を公開します。カテゴリと画像は任意です。`.env.example` を `.env.local` にコピーし、サービス ID を含むエンドポイントと読み取り専用 API キーを設定して開発サーバーを再起動してください。キーはサーバー側だけで使用し、Git に追加しないでください。
+開発用の SQLite データベースは `dev.db` です。接続先は `.env` の `DATABASE_URL` で設定します。初期データの作成は `npx prisma db seed` で行えます。シードは既存の記事・カテゴリを置き換えるため、必要なデータがある場合は先にバックアップしてください。
 
-`.env.local` 未設定時のサンプルは実際の microCMS 接続を意味しません。設定後は一覧と詳細を両方確認してください。
+記事本文は HTML として保存され、詳細ページでは許可した要素だけを表示します。認証機能はまだ含まれていません。

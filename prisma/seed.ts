@@ -44,7 +44,7 @@ const main = async () => {
       coverImageURL:
         "https://w1980.blob.core.windows.net/pg3/cover-img-blue.jpg",
       categories: {
-        create: [{ categoryId: c1.id },{categoryId: c2.id},{categoryId: c3.id}, { categoryId: c4.id }],
+        create: [{ categoryId: c1.id },{categoryId: c2.id},{categoryId: c3.id}],
       },
     }
   })
